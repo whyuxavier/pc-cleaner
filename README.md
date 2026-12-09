@@ -15,6 +15,14 @@ A tool for computer science teachers: quickly remove unneeded games, programs an
 **Warning.** Deletion is permanent. Check the list first and test on one computer.
 System folders (`C:\Windows`, `Program Files`, `ProgramData`) are never touched.
 
+## Screenshots
+
+| Main window | Choosing items |
+|---|---|
+| ![Main window](screenshots/en-main.png) | ![Choosing items](screenshots/en-select.png) |
+| **Delete confirmation** | **Done** |
+| ![Confirmation](screenshots/en-confirm.png) | ![Done](screenshots/en-done.png) |
+
 ## Installation
 
 1. Open the **Releases** page and download `PC-Cleaner.exe`.
