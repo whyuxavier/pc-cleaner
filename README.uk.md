@@ -20,8 +20,8 @@
 | Головне вікно | Вибір пунктів |
 |---|---|
 | ![Головне вікно](screenshots/en-main.png) | ![Вибір пунктів](screenshots/en-select.png) |
-| **Підтвердження видалення** | **Готово** |
-| ![Підтвердження](screenshots/en-confirm.png) | ![Готово](screenshots/en-done.png) |
+| **Підтвердження видалення** | |
+| ![Підтвердження](screenshots/en-confirm.png) | |
 
 ## Встановлення
 

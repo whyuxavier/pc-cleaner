@@ -20,8 +20,8 @@ System folders (`C:\Windows`, `Program Files`, `ProgramData`) are never touched.
 | Main window | Choosing items |
 |---|---|
 | ![Main window](screenshots/en-main.png) | ![Choosing items](screenshots/en-select.png) |
-| **Delete confirmation** | **Done** |
-| ![Confirmation](screenshots/en-confirm.png) | ![Done](screenshots/en-done.png) |
+| **Delete confirmation** | |
+| ![Confirmation](screenshots/en-confirm.png) | |
 
 ## Installation
 
