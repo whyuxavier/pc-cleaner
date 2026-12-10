@@ -20,11 +20,11 @@ Windows system folders (`C:\Windows`, `ProgramData`) are never touched; in `Prog
 
 ## Screenshots
 
-| Main window | Choosing items |
+| Main window | Dark theme, items selected |
 |---|---|
-| ![Main window](screenshots/en-main.png) | ![Choosing items](screenshots/en-select.png) |
-| **Delete confirmation** | |
-| ![Confirmation](screenshots/en-confirm.png) | |
+| ![Main window](screenshots/en-main.png) | ![Dark theme](screenshots/en-select.png) |
+| **Settings** | **Delete confirmation** |
+| ![Settings](screenshots/en-settings.png) | ![Confirmation](screenshots/en-confirm.png) |
 
 ## Installation
 
