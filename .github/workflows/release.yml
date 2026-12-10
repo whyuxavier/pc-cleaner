@@ -21,8 +21,8 @@ jobs:
 
       - name: Build PC-Cleaner.exe
         run: |
-          pip install pyinstaller
-          pyinstaller --onefile --noconsole --uac-admin --name PC-Cleaner pc_cleaner.py
+          pip install pyinstaller sv-ttk
+          pyinstaller --onefile --noconsole --uac-admin --collect-data sv_ttk --name PC-Cleaner pc_cleaner.py
 
       - name: Keep build as artifact
         uses: actions/upload-artifact@v4

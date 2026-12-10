@@ -5,15 +5,18 @@
 A tool for computer science teachers: quickly remove unneeded games, programs and `.exe` files from school PCs.
 
 **Features**
-- Steam games, Roblox player and Roblox Studio (for all Windows accounts).
-- Installed programs (e.g. browsers) via their official uninstaller.
-- Search for `.exe` files in Downloads, Desktop and any folder you choose.
+- Steam games (from every library on every drive), Roblox player and Roblox Studio — for all Windows accounts.
+- Installed programs via their official uninstaller, including ones installed "for this user only" in student accounts.
+- Portable programs without an installer (from GitHub, archives) — found through shortcuts and `AppData\Local\Programs`, removed with their folder.
+- Shortcuts: removes shortcuts of deleted programs from the desktop and Start menu and lists shortcuts that lead nowhere.
+- Search for `.exe` files in Downloads, Desktop and any folders you choose.
 - Temporary files.
+- "Select all" in every category, "Clear selection", long lists collapsed to 8 items.
+- Settings panel: language (Ukrainian / English), light, dark or system theme, extra folders, about.
 - Administrator password and confirmation before deleting. Actions are logged to `cleanup_log.txt`.
-- Ukrainian and English interface (switch in the top bar).
 
 **Warning.** Deletion is permanent. Check the list first and test on one computer.
-System folders (`C:\Windows`, `Program Files`, `ProgramData`) are never touched.
+Windows system folders (`C:\Windows`, `ProgramData`) are never touched; in `Program Files` only the programs you select are removed.
 
 ## Screenshots
 
@@ -40,9 +43,11 @@ python -c "import hashlib;print(hashlib.sha256('your_password'.encode()).hexdige
 ## Build yourself
 
 ```
-pip install pyinstaller
-pyinstaller --onefile --noconsole --uac-admin --name PC-Cleaner pc_cleaner.py
+pip install pyinstaller sv-ttk
+pyinstaller --onefile --noconsole --uac-admin --collect-data sv_ttk --name PC-Cleaner pc_cleaner.py
 ```
+
+To run from source, `pip install sv-ttk` is enough (Windows 11 theme; the program also works without it).
 
 The `.exe` appears in the `dist` folder.
 
