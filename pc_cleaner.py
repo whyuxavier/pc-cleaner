@@ -37,7 +37,7 @@ except ImportError:
     sv_ttk = None
 
 # ---------- Settings ----------
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 REPO_URL = "https://github.com/whyuxavier/pc-cleaner"
 
 # SHA-256 hash of the administrator password. Empty string = no password.
@@ -46,6 +46,12 @@ PASSWORD_HASH = ""
 
 # How many items a category shows before "Open the whole list"
 VISIBLE_ROWS = 8
+
+# Personal files: what counts as a duplicate, large or old file
+DUP_MIN_SIZE = 10 * 1024
+BIG_SIZE = 200 * 1024 * 1024
+OLD_DAYS = 365
+OLD_MIN_SIZE = 1024 * 1024
 
 # Folders in steamapps\common that are never shown or deleted
 PROTECTED_STEAM_FOLDERS = {"Steamworks Shared"}
@@ -62,7 +68,10 @@ STEAM_PROCESSES = ["steam.exe", "steamwebhelper.exe", "steamservice.exe"]
 ROBLOX_PROCESSES = ["RobloxPlayerBeta.exe", "RobloxStudioBeta.exe", "RobloxPlayerLauncher.exe"]
 
 GAME_GROUPS = {"g_steam", "g_rclient", "g_rstudio"}
-GROUP_ORDER = ["g_installed", "g_steam", "g_rclient", "g_rstudio", "g_shortcuts", "g_exe", "g_temp"]
+GROUP_ORDER = ["g_installed", "g_steam", "g_rclient", "g_rstudio", "g_shortcuts", "g_exe",
+               "g_dup", "g_big", "g_work", "g_temp"]
+# These groups are people's own files: they can go to the Recycle Bin instead of being erased
+FILE_GROUPS = {"g_exe", "g_dup", "g_big", "g_work"}
 LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "cleanup_log.txt")
 SETTINGS_FILE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
                              "PC Cleaner", "settings.json")
@@ -121,6 +130,17 @@ STR = {
         "g_shortcuts": "Ярлики, що нікуди не ведуть",
         "g_exe": "Файли .exe",
         "g_temp": "Тимчасові файли",
+        "g_dup": "Однакові файли",
+        "g_big": "Великі та старі файли",
+        "g_work": "Робочий стіл і Завантаження",
+        "copy_of": "копія, залишиться: {p}",
+        "big_old": "не змінювався {n} міс.",
+        "last_copy": "лишається остання копія",
+        "changed": "файл змінився після сканування",
+        "to_bin": "Видаляти файли в Кошик",
+        "confirm_bin": "Буде видалено:\n\n{names}{note}\n\nПродовжити?",
+        "note_bin": "Файли потраплять у Кошик, місце звільниться після його очищення.",
+        "note_forever": "Програми, ігри, ярлики й тимчасові файли видаляються безповоротно.",
         "settings": "Налаштування",
         "s_view": "Вигляд",
         "lang_label": "Мова",
@@ -136,13 +156,14 @@ STR = {
         "remove": "Прибрати",
         "s_about": "Про програму",
         "about": "PC Cleaner допомагає вчителю швидко прибрати з комп'ютерів кабінету ігри, "
-                 "зайві програми, ярлики, .exe-файли й тимчасові файли.",
+                 "зайві програми, ярлики, однакові, великі й тимчасові файли.",
         "rules": [
             "Запускайте від імені адміністратора.",
             "Позначайте пункти окремо або натискайте «Обрати все» в категорії.",
             "Встановлені програми видаляються їхнім власним деінсталятором, портативні — разом із папкою.",
             "Системні папки Windows програма не чіпає.",
-            "Видалення безповоротне, усі дії пишуться в журнал cleanup_log.txt.",
+            "Серед однакових файлів одна копія завжди залишається.",
+            "Файли йдуть у Кошик, решта видаляється безповоротно. Журнал: cleanup_log.txt.",
         ],
         "github": "GitHub: whyuxavier/pc-cleaner",
         "version_label": "Версія {v}",
@@ -200,6 +221,17 @@ STR = {
         "g_shortcuts": "Shortcuts that lead nowhere",
         "g_exe": ".exe files",
         "g_temp": "Temporary files",
+        "g_dup": "Duplicate files",
+        "g_big": "Large and old files",
+        "g_work": "Desktop and Downloads",
+        "copy_of": "copy, this one stays: {p}",
+        "big_old": "unchanged for {n} months",
+        "last_copy": "the last copy is kept",
+        "changed": "the file changed after the scan",
+        "to_bin": "Move files to the Recycle Bin",
+        "confirm_bin": "The following will be deleted:\n\n{names}{note}\n\nContinue?",
+        "note_bin": "Files go to the Recycle Bin; space is freed once it is emptied.",
+        "note_forever": "Programs, games, shortcuts and temporary files are removed permanently.",
         "settings": "Settings",
         "s_view": "Appearance",
         "lang_label": "Language",
@@ -215,13 +247,14 @@ STR = {
         "remove": "Remove",
         "s_about": "About",
         "about": "PC Cleaner helps a teacher quickly remove games, unneeded programs, shortcuts, "
-                 ".exe files and temporary files from classroom computers.",
+                 "duplicate, large and temporary files from classroom computers.",
         "rules": [
             "Run as administrator.",
             "Tick items one by one or use “Select all” in a category.",
             "Installed programs are removed by their own uninstaller, portable ones with their folder.",
             "Windows system folders are never touched.",
-            "Removal is permanent, every action is written to cleanup_log.txt.",
+            "One copy of duplicate files is always kept.",
+            "Files go to the Recycle Bin, everything else is removed permanently. Log: cleanup_log.txt.",
         ],
         "github": "GitHub: whyuxavier/pc-cleaner",
         "version_label": "Version {v}",
@@ -245,7 +278,7 @@ def default_language():
 
 
 def load_settings():
-    data = {"lang": None, "theme": "system", "auto_shortcuts": True, "extra_dirs": []}
+    data = {"lang": None, "theme": "system", "auto_shortcuts": True, "to_bin": True, "extra_dirs": []}
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as f:
             data.update(json.load(f))
@@ -275,6 +308,8 @@ class Item:
     portable: bool = False
     kill: list = field(default_factory=list)  # processes to close before deleting
     note: str = ""                   # muted text after the name
+    keeper: Optional[str] = None     # for a duplicate: the copy that stays
+    stamp: Optional[tuple] = None    # for a duplicate: (size, mtime) of it and of the copy that stays
 
     @property
     def key(self):
@@ -328,6 +363,28 @@ def path_size(p):
                 total += os.path.getsize(os.path.join(root, f))
             except OSError:
                 pass
+    return total
+
+
+def total_size(items):
+    """Size of the items together. A file shown in several categories counts once."""
+    paths = {norm(p) for it in items for p in it.paths}
+    total, counted = 0, set()
+    for it in items:
+        keys = [norm(p) for p in it.paths]
+        if len(keys) == 1:
+            key = keys[0]
+            parent = os.path.dirname(key)
+            inside = False
+            while parent and parent != os.path.dirname(parent):
+                if parent in paths:
+                    inside = True
+                    break
+                parent = os.path.dirname(parent)
+            if inside or key in counted:
+                continue
+            counted.add(key)
+        total += it.size
     return total
 
 
@@ -890,6 +947,184 @@ def scan_exe(dirs, skip_roots=()):
     return items
 
 
+# ---------- Personal files ----------
+USER_FOLDERS = (("Desktop", "Робочий стіл"), ("Downloads", "Завантаження"), ("Documents", "Документи"),
+                ("Pictures", "Зображення"), ("Videos", "Відео"), ("Music", "Музика"))
+SKIP_DIRS = {"node_modules", "__pycache__", "venv", "$recycle.bin"}
+ATTR_HIDDEN_SYSTEM = 0x2 | 0x4
+ATTR_REPARSE = 0x400
+ATTR_CLOUD = 0x1000 | 0x40000 | 0x400000  # OneDrive files that are not on this disk
+
+
+@dataclass
+class FileInfo:
+    path: str
+    size: int
+    mtime: float
+    newest: float  # changed or copied to this PC, whichever is later
+    ident: tuple
+
+    @property
+    def stamp(self):
+        return self.size, self.mtime
+
+
+def user_folders(profile, names=USER_FOLDERS):
+    """Desktop, Downloads and so on, including the ones moved into OneDrive."""
+    found, seen = [], set()
+    for base in [profile] + sorted(glob.glob(os.path.join(glob.escape(profile), "OneDrive*"))):
+        for variants in names:
+            for name in variants:
+                d = os.path.join(base, name)
+                if os.path.isdir(d) and norm(d) not in seen and not _is_reparse(d):
+                    seen.add(norm(d))
+                    found.append(d)
+    return found
+
+
+def _attrs(st):
+    return getattr(st, "st_file_attributes", 0)
+
+
+def _is_reparse(path):
+    """Junctions and links. OneDrive folders are reparse points too, but not links."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return True
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    return bool(_attrs(st) & ATTR_REPARSE) and getattr(st, "st_reparse_tag", 0) == 0xA0000003
+
+
+def own_files():
+    """The program itself and its log are never offered for deletion."""
+    return {norm(sys.argv[0]), norm(sys.executable), norm(LOG_FILE)}
+
+
+def list_user_files(profile):
+    files, own = [], own_files()
+    for folder in user_folders(profile):
+        for root, subdirs, names in os.walk(folder):
+            subdirs[:] = [d for d in subdirs if not d.startswith(".") and d.lower() not in SKIP_DIRS
+                          and not _is_reparse(os.path.join(root, d))]
+            for name in names:
+                full = os.path.join(root, name)
+                try:
+                    st = os.lstat(full)
+                except OSError:
+                    continue
+                if (not stat.S_ISREG(st.st_mode) or _attrs(st) & (ATTR_HIDDEN_SYSTEM | ATTR_CLOUD)
+                        or norm(full) in own):
+                    continue
+                files.append(FileInfo(full, st.st_size, st.st_mtime,
+                                      max(st.st_mtime, st.st_ctime), (st.st_dev, st.st_ino)))
+    return files
+
+
+def file_hash(path, limit=None):
+    h = hashlib.sha256()
+    left = limit
+    with open(path, "rb") as f:
+        while left is None or left > 0:
+            chunk = f.read(1024 * 1024 if left is None else min(left, 1024 * 1024))
+            if not chunk:
+                break
+            h.update(chunk)
+            if left is not None:
+                left -= len(chunk)
+    return h.digest()
+
+
+COPY_NAME = re.compile(r"(\(\d+\)|[ _-]+(копія|копия|copy)( ?\(\d+\))?)$", re.IGNORECASE)
+
+
+def _keep_order(f):
+    """The original is the file without “(1)” or “copy” in its name, then the oldest one."""
+    stem = os.path.splitext(os.path.basename(f.path))[0].strip()
+    return bool(COPY_NAME.search(stem)), f.mtime, len(f.path), f.path
+
+
+def _split(files, key):
+    groups = {}
+    for f in files:
+        try:
+            groups.setdefault(key(f), []).append(f)
+        except OSError:  # no access or the file is busy
+            pass
+    return [g for g in groups.values() if len(g) > 1]
+
+
+def scan_duplicates(files):
+    """Files with the same content inside one user's folders. Different users are never compared."""
+    unique = list({f.ident: f for f in files}.values())  # hard links are one file, not copies
+    items = []
+    for same_size in _split([f for f in unique if f.size >= DUP_MIN_SIZE], lambda f: f.size):
+        for same_start in _split(same_size, lambda f: file_hash(f.path, 65536)):
+            for same in _split(same_start, lambda f: file_hash(f.path)):
+                keep, *copies = sorted(same, key=_keep_order)
+                for f in copies:
+                    items.append(Item("g_dup", f.path, [f.path], f.size,
+                                      note=T("copy_of", p=keep.path), keeper=keep.path,
+                                      stamp=(f.stamp, keep.stamp)))
+    return items
+
+
+def scan_big_old(files):
+    items, now = [], time.time()
+    for f in files:
+        days = (now - f.newest) / 86400
+        old = days > OLD_DAYS and f.size >= OLD_MIN_SIZE
+        if old or f.size >= BIG_SIZE:
+            items.append(Item("g_big", f.path, [f.path], f.size,
+                              note=T("big_old", n=int(days / 30.4)) if old else ""))
+    return items
+
+
+def scan_work(profile):
+    """Everything lying on the Desktop and in Downloads, except shortcuts and .exe (they have own groups)."""
+    items, own = [], own_files()
+    for folder in user_folders(profile, USER_FOLDERS[:2]):
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for name in names:
+            full = os.path.join(folder, name)
+            try:
+                st = os.lstat(full)
+            except OSError:
+                continue
+            if (name.lower().endswith((".lnk", ".url", ".exe")) or _attrs(st) & ATTR_HIDDEN_SYSTEM
+                    or _is_reparse(full) or any(is_under(o, full) for o in own)):
+                continue
+            items.append(Item("g_work", full, [full], path_size(full)))
+    return items
+
+
+def scan_personal():
+    dup, big, work = [], [], []
+    for _, profile in user_profiles():
+        files = list_user_files(profile)
+        dup += scan_duplicates(files)
+        big += scan_big_old(files)
+        work += scan_work(profile)
+    for items in (dup, big, work):
+        items.sort(key=lambda i: -i.size)
+    return dup + big + work
+
+
+def duplicate_problem(it, doomed):
+    """Why a duplicate must not be deleted now ('' if it is safe). doomed: all paths chosen for deletion."""
+    try:
+        now = tuple((st.st_size, st.st_mtime) for st in (os.stat(it.paths[0]), os.stat(it.keeper)))
+    except OSError:
+        return "last_copy"
+    if any(is_under(it.keeper, p) for p in doomed):
+        return "last_copy"
+    return "" if now == it.stamp else "changed"
+
+
 # ---------- Temporary files ----------
 def scan_temp():
     items = []
@@ -919,9 +1154,10 @@ def scan_all(steam_path, extra_dirs):
     portable = scan_portable(shortcuts, homes, names, libs + [steam_path] + roblox_dirs())
     broken = scan_broken_shortcuts(shortcuts, appids)
     exe = scan_exe(default_exe_dirs() + list(extra_dirs), [p.home for p in portable])
+    personal = scan_personal()
     temp = scan_temp()
     programs = sorted(installed + portable, key=lambda i: i.label.lower())
-    items = programs + steam_items + roblox + broken + exe + temp
+    items = programs + steam_items + roblox + broken + exe + personal + temp
     items.sort(key=lambda i: GROUP_ORDER.index(i.group))
     return items, shortcuts
 
@@ -951,6 +1187,30 @@ def delete_paths(paths):
                     os.remove(p)
         except OSError as e:
             failed.append(f"{p} ({e.strerror or e})")
+    return failed
+
+
+def recycle_paths(paths):
+    """Moves files to the Recycle Bin. Windows itself asks if something does not fit there."""
+    import ctypes
+    from ctypes import wintypes
+
+    class FileOp(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_uint16), ("aborted", wintypes.BOOL),
+                    ("mappings", ctypes.c_void_p), ("title", wintypes.LPCWSTR)]
+
+    # ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI | WANTNUKEWARNING
+    flags = 0x40 | 0x10 | 0x4 | 0x400 | 0x4000
+    failed = []
+    for p in paths:
+        if not os.path.lexists(p):
+            continue
+        buf = ctypes.create_unicode_buffer(os.path.abspath(p) + "\0")  # the list ends with two zeros
+        op = FileOp(None, 3, ctypes.cast(buf, wintypes.LPCWSTR), None, flags, False, None, None)
+        code = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        if code or op.aborted or os.path.lexists(p):
+            failed.append(f"{p} ({T('partial') if os.path.isdir(p) else code})")
     return failed
 
 
@@ -1027,7 +1287,7 @@ class App(tk.Tk):
         global LANG
         self.settings = load_settings()
         LANG = self.settings.get("lang") or default_language()
-        self.geometry("860x780")
+        self.geometry(f"860x{min(780, self.winfo_screenheight() - 90)}")
         self.minsize(660, 560)
         self.steam_path = find_steam_path()
         self.items, self.shortcuts = [], []
@@ -1213,7 +1473,7 @@ class App(tk.Tk):
             self.vars[it.key] = var
         self.render()
         if not isinstance(res, Exception):
-            self.status.set(T("found", n=len(items), size=fmt_size(sum(i.size for i in items))))
+            self.status.set(T("found", n=len(items), size=fmt_size(total_size(items))))
 
     # ----- list -----
     def group_items(self, g):
@@ -1335,7 +1595,7 @@ class App(tk.Tk):
     def update_summary(self):
         chosen = self.chosen()
         if chosen:
-            self.summary.set(T("selected", n=len(chosen), size=fmt_size(sum(i.size for i in chosen))))
+            self.summary.set(T("selected", n=len(chosen), size=fmt_size(total_size(chosen))))
         else:
             self.summary.set(T("none_selected"))
         state = ["!disabled"] if chosen else ["disabled"]
@@ -1353,15 +1613,22 @@ class App(tk.Tk):
         w.configure(bg=c["bg"])
         w.transient(self)
         w.resizable(False, False)
-        w.geometry(f"+{self.winfo_rootx() + 80}+{self.winfo_rooty() + 40}")
+        w.geometry(f"+{max(0, self.winfo_rootx() - 20)}+{self.winfo_rooty() + 40}")
         set_titlebar(w, self.dark)
 
-        frm = ttk.Frame(w, style="App.TFrame", padding=(24, 20))
-        frm.pack(fill="both", expand=True)
-        ttk.Label(frm, text=T("settings"), style="Heading.TLabel").pack(anchor="w", pady=(0, 6))
+        page = ttk.Frame(w, style="App.TFrame", padding=(24, 20))
+        page.pack(fill="both", expand=True)
+        ttk.Label(page, text=T("settings"), style="Heading.TLabel").pack(anchor="w", pady=(0, 6))
+        # two columns, so that the window fits a 1366×768 screen
+        columns = ttk.Frame(page, style="App.TFrame")
+        columns.pack(fill="both", expand=True)
+        frm = ttk.Frame(columns, style="App.TFrame")
+        frm.pack(side="left", anchor="n")
+        about = ttk.Frame(columns, style="App.TFrame")
+        about.pack(side="left", anchor="n", padx=(36, 0))
 
-        def section(key):
-            ttk.Label(frm, text=T(key), style="Section.TLabel").pack(anchor="w", pady=(14, 6))
+        def section(key, parent=frm):
+            ttk.Label(parent, text=T(key), style="Section.TLabel").pack(anchor="w", pady=(14, 6))
 
         # Appearance
         section("s_view")
@@ -1392,6 +1659,14 @@ class App(tk.Tk):
 
         ttk.Checkbutton(frm, text=T("auto_shortcuts"), variable=auto_var, style="App.TCheckbutton",
                         command=on_auto).pack(anchor="w")
+        bin_var = tk.BooleanVar(w, value=self.settings.get("to_bin", True))
+
+        def on_bin():
+            self.settings["to_bin"] = bin_var.get()
+            save_settings(self.settings)
+
+        ttk.Checkbutton(frm, text=T("to_bin"), variable=bin_var, style="App.TCheckbutton",
+                        command=on_bin).pack(anchor="w", pady=(4, 0))
         ttk.Label(frm, text=T("exe_dirs"), style="App.TLabel").pack(anchor="w", pady=(10, 2))
         ttk.Label(frm, text=T("no_dirs"), style="Muted.TLabel", wraplength=460).pack(anchor="w")
         lst = tk.Listbox(frm, height=3, width=60, activestyle="none", relief="flat",
@@ -1427,17 +1702,17 @@ class App(tk.Tk):
         ttk.Button(btns, text=T("remove"), command=remove_dir).pack(side="left", padx=(8, 0))
 
         # About
-        section("s_about")
-        ttk.Label(frm, text=T("about"), style="App.TLabel", wraplength=460,
+        section("s_about", about)
+        ttk.Label(about, text=T("about"), style="App.TLabel", wraplength=400,
                   justify="left").pack(anchor="w")
         for rule in STR[LANG]["rules"]:
-            ttk.Label(frm, text="•  " + rule, style="Muted.TLabel", wraplength=450,
+            ttk.Label(about, text="•  " + rule, style="Muted.TLabel", wraplength=390,
                       justify="left").pack(anchor="w", padx=(4, 0), pady=(3, 0))
-        gh = tk.Label(frm, text="★  " + T("github"), bg=c["bg"], fg=c["accent"], cursor="hand2",
+        gh = tk.Label(about, text="★  " + T("github"), bg=c["bg"], fg=c["accent"], cursor="hand2",
                       font=(FONT, 10, "bold"))
         gh.pack(anchor="w", pady=(12, 0))
         gh.bind("<Button-1>", lambda e: webbrowser.open(REPO_URL))
-        bottom = ttk.Frame(frm, style="App.TFrame")
+        bottom = ttk.Frame(page, style="App.TFrame")
         bottom.pack(fill="x", pady=(14, 0))
         ttk.Label(bottom, text=T("version_label", v=APP_VERSION), style="Muted.TLabel").pack(side="left")
         if os.path.exists(LOG_FILE):
@@ -1503,9 +1778,14 @@ class App(tk.Tk):
             note += "\n\n" + T("note_portable")
         if any(it.group in GAME_GROUPS for it in chosen):
             note += "\n\n" + T("note_kill")
-        if auto:
+        to_bin = self.settings.get("to_bin", True) and any(it.group in FILE_GROUPS for it in chosen)
+        if to_bin:
+            note += "\n\n" + T("note_bin")
+            if any(it.group not in FILE_GROUPS for it in chosen):
+                note += "\n\n" + T("note_forever")
+        if auto and any(it.group not in FILE_GROUPS - {"g_exe"} | {"g_temp"} for it in chosen):
             note += "\n\n" + T("note_shortcuts")
-        if not messagebox.askyesno(T("confirm_title"), T("confirm", names=names, note=note),
+        if not messagebox.askyesno(T("confirm_title"), T("confirm_bin" if to_bin else "confirm", names=names, note=note),
                                    icon="warning", parent=self):
             return
 
@@ -1517,6 +1797,8 @@ class App(tk.Tk):
             kill_processes(STEAM_PROCESSES + ROBLOX_PROCESSES)
 
         failed, roots, appids = [], [], set()
+        remove_files = recycle_paths if to_bin else delete_paths
+        doomed = [p for it in chosen for p in it.paths]
         for it in chosen:
             if it.uninstall:
                 run_uninstall(it.uninstall)
@@ -1535,8 +1817,14 @@ class App(tk.Tk):
                     if is_system_path(p) or not p.lower().endswith(".exe"):
                         failed.append(f"{p} ({T('blocked')})")
                     else:
-                        failed += delete_paths([p])
+                        failed += remove_files([p])
                         roots.append(p)
+            elif it.group in FILE_GROUPS:
+                problem = duplicate_problem(it, doomed) if it.keeper and os.path.lexists(it.paths[0]) else ""
+                if problem:
+                    failed.append(f"{it.paths[0]} ({T(problem)})")
+                elif not any(is_system_path(p) for p in it.paths):
+                    failed += remove_files(it.paths)
             else:
                 failed += delete_paths(it.paths)
                 roots += [p for p in it.paths if it.group != "g_temp"]

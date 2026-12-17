@@ -10,12 +10,15 @@ A tool for computer science teachers: quickly remove unneeded games, programs an
 - Portable programs without an installer (from GitHub, archives) — found through shortcuts and `AppData\Local\Programs`, removed with their folder.
 - Shortcuts: removes shortcuts of deleted programs from the desktop and Start menu and lists shortcuts that lead nowhere.
 - Search for `.exe` files in Downloads, Desktop and any folders you choose.
+- Duplicate files: compares content inside each user's folders (Desktop, Downloads, Documents, Pictures, Videos, Music). One copy is always kept, and files of different users are never compared.
+- Large and old files: 200 MB and more, or unchanged for over a year.
+- Desktop and Downloads: files and folders left after lessons.
 - Temporary files.
 - "Select all" in every category, "Clear selection", long lists collapsed to 8 items.
 - Settings panel: language (Ukrainian / English), light, dark or system theme, extra folders, about.
 - Administrator password and confirmation before deleting. Actions are logged to `cleanup_log.txt`.
 
-**Warning.** Deletion is permanent. Check the list first and test on one computer.
+**Warning.** Users' files go to the Recycle Bin (can be turned off in settings); space is freed once it is emptied. The bin belongs to the account that runs the program. Programs, games, shortcuts and temporary files are removed permanently. If a file does not fit in the bin, Windows asks whether to delete it for good. Check the list first and test on one computer.
 Windows system folders (`C:\Windows`, `ProgramData`) are never touched; in `Program Files` only the programs you select are removed.
 
 ## Screenshots
