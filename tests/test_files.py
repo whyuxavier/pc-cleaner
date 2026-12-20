@@ -77,5 +77,32 @@ if os.name == "nt":
     assert in_bin() == before + 2, (before, in_bin())
     with open(video, "rb"):  # a busy file is reported, not lost
         assert app.recycle_paths([video]) and os.path.exists(video)
+# related files: AppData leftovers, installers and shortcuts are attached to their program
+zen_home = put(ann / "AppData/Local/Programs/zen/zen.exe", b"MZ")
+zen_data = ann / "AppData/Roaming/zen"
+put(zen_data / "profiles.ini", b"x")
+fox_data = ann / "AppData/Roaming/Mozilla/Firefox"
+put(fox_data / "profiles.ini", b"x")
+put(ann / "AppData/Roaming/Mozilla/Extensions/a.txt", b"x")        # Mozilla itself is not Firefox
+put(ann / "AppData/Local/Microsoft/zen/x.txt", b"x")               # Windows folders are never offered
+setup = put(ann / "Downloads/ZenSetup-1.2_x64.exe", b"MZ")
+fox_setup = put(ann / "Downloads/Firefox Installer.exe", b"MZ")
+put(ann / "Downloads/notes.zip", b"PK")                              # fits nobody
+link = put(ann / "Desktop/Zen.lnk", b"L")
+zen = app.Item("g_installed", "Zen Browser", [os.path.dirname(zen_home)], 1,
+               home=os.path.dirname(zen_home), portable=True)
+fox = app.Item("g_installed", "Mozilla Firefox (x64 uk)", [], 1, uninstall="x")
+exe_items = app.scan_exe([str(ann / "Downloads")])
+app.scan_related([zen, fox], [app.Shortcut(link, target=zen_home, place="desktop")], exe_items)
+got = lambda p: {(c.group, c.paths[0]) for c in p.related}
+assert got(zen) == {("r_appdata", str(zen_data)), ("g_exe", setup), ("r_shortcut", link)}, got(zen)
+assert got(fox) == {("r_appdata", str(fox_data)), ("g_exe", fox_setup)}, got(fox)
+assert next(c for c in zen.related if c.paths[0] == setup) in exe_items  # same item, same tick box
+assert all(c.parent is zen for c in zen.related if c.group in app.RELATED_GROUPS)
+assert app.name_key("ZenSetup-1.2_x64") == "zen" and app.name_key("GIMP 2.10.38") == "gimp"
+assert app.program_gone(zen) is False
+app.delete_paths([os.path.dirname(zen_home)])
+assert app.program_gone(zen) is True
+
 app.delete_paths([str(root)])
 print("OK")

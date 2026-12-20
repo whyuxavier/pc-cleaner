@@ -1,3 +1,5 @@
+<img src="assets/logo.png" width="72" alt="">
+
 # PC Cleaner
 
 **English** · [Українська](README.uk.md)
@@ -9,6 +11,7 @@ A tool for computer science teachers: quickly remove unneeded games, programs an
 - Installed programs via their official uninstaller, including ones installed "for this user only" in student accounts.
 - Portable programs without an installer (from GitHub, archives) — found through shortcuts and `AppData\Local\Programs`, removed with their folder.
 - Shortcuts: removes shortcuts of deleted programs from the desktop and Start menu and lists shortcuts that lead nowhere.
+- Related files: choosing a program or game also ticks its leftovers in `AppData` (of every user), installers in Downloads and on the Desktop, and its shortcuts. They are listed under the program and each can be unticked. Leftovers are deleted only once the uninstaller has really removed the program.
 - Search for `.exe` files in Downloads, Desktop and any folders you choose.
 - Duplicate files: compares content inside each user's folders (Desktop, Downloads, Documents, Pictures, Videos, Music). One copy is always kept, and files of different users are never compared.
 - Large and old files: 200 MB and more, or unchanged for over a year.
@@ -23,11 +26,13 @@ Windows system folders (`C:\Windows`, `ProgramData`) are never touched; in `Prog
 
 ## Screenshots
 
-| Main window | Dark theme, items selected |
+| Scanning | Main window, related files |
 |---|---|
-| ![Main window](screenshots/en-main.png) | ![Dark theme](screenshots/en-select.png) |
-| **Settings** | **Delete confirmation** |
-| ![Settings](screenshots/en-settings.png) | ![Confirmation](screenshots/en-confirm.png) |
+| ![Scanning](screenshots/en-scan.png) | ![Main window](screenshots/en-main.png) |
+| **Dark theme, items selected** | **Settings** |
+| ![Dark theme](screenshots/en-select.png) | ![Settings](screenshots/en-settings.png) |
+| **Delete confirmation** | |
+| ![Confirmation](screenshots/en-confirm.png) | |
 
 ## Installation
 
@@ -47,7 +52,7 @@ python -c "import hashlib;print(hashlib.sha256('your_password'.encode()).hexdige
 
 ```
 pip install pyinstaller sv-ttk
-pyinstaller --onefile --noconsole --uac-admin --collect-data sv_ttk --name PC-Cleaner pc_cleaner.py
+pyinstaller --onefile --noconsole --uac-admin --collect-data sv_ttk --icon assets/logo.ico --name PC-Cleaner pc_cleaner.py
 ```
 
 To run from source, `pip install sv-ttk` is enough (Windows 11 theme; the program also works without it).

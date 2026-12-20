@@ -10,6 +10,7 @@ import glob
 import hashlib
 import json
 import locale
+import ntpath
 import os
 import re
 import shutil
@@ -37,7 +38,7 @@ except ImportError:
     sv_ttk = None
 
 # ---------- Settings ----------
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 REPO_URL = "https://github.com/whyuxavier/pc-cleaner"
 
 # SHA-256 hash of the administrator password. Empty string = no password.
@@ -71,11 +72,25 @@ GAME_GROUPS = {"g_steam", "g_rclient", "g_rstudio"}
 GROUP_ORDER = ["g_installed", "g_steam", "g_rclient", "g_rstudio", "g_shortcuts", "g_exe",
                "g_dup", "g_big", "g_work", "g_temp"]
 # These groups are people's own files: they can go to the Recycle Bin instead of being erased
-FILE_GROUPS = {"g_exe", "g_dup", "g_big", "g_work"}
+FILE_GROUPS = {"g_exe", "g_dup", "g_big", "g_work", "r_installer"}
+# Program and game groups: they can have related files (AppData, installers, shortcuts)
+PROGRAM_GROUPS = {"g_installed"} | GAME_GROUPS
+# Related files shown under their program (not as categories of their own)
+RELATED_GROUPS = {"r_appdata", "r_installer", "r_shortcut"}
 LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "cleanup_log.txt")
 SETTINGS_FILE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
                              "PC Cleaner", "settings.json")
 NO_WINDOW = 0x08000000  # keeps console tools from opening a window
+
+# The logo (a Recycle Bin with a tick), PNG in several sizes
+LOGO_PNG = {
+    16: "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABmJLR0QA/wD/AP+gvaeTAAACS0lEQVQ4jV2TTYiNYRTHf88777jm4zaiDGYYISKzIpGF8h1ZycJChpSNks8slWwsWAgb0iQLTQZLDaXIVkppFmRC4zKMO3fu6J33ef7H4nXNe++pp1PP0+88nf/5H8e/2HRrqsunbodX6FQQkkBZzk4gpB4zKyVyQ18uL/4K4ADWX0/2Y+GupKIkFEIGBWG1Ark7SRVkfSNXlg+6TbemutKU943w5T1t7FtbAODJ2ynOPvxZg7OiIVQQqyPv3c483NZsLCo69q4p0HfvF4f7x9jX20p3R0TbLGowkore+x1xkJbkf350dA6dxQiA/kNzaxLx4kwXo2XPhksfZ1ox9cTy3v0XKojzj8tsXNqMZIBl2Qwz4+XwZF4HJO/iPGwSm5e1cGRjK4k38lGIHQ7xargyI6qJuFHtn5OeIGgvZG34YBy985ENy9r5UbG6iWAikq8f1fcJz/iU581IFYALA5+593qM8aqnVE7/wyYhLyIa5lwqe24+L7Hu4jv6bn/g6tNRdvV2cHr3Qr6NT+fGmHFRo0m+TaSc2LaA3u5W+l+N0TOvwP3jK5jd7Bj9ndTBkoh8kOWV/V5O6eyIeX5+Nce2zOfxyZXMa49pihyl8ekZOAS8l8VmYSTvsHI1kHijZVbEtYM9GEY1EXEE5WraKOKnOJEbapIqJhVrDwdujNBZbMqKmjAZo7+S+p2QJposGXIAPec+7A/y2TKFelHres7BpnBk+sHWQVczSvep4S4f0u0mW6UQohmDWc11WAiSbNh5/+zPwLavAH8BF8NUEI7k9xIAAAAASUVORK5CYII=",
+    32: "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAABmJLR0QA/wD/AP+gvaeTAAAEl0lEQVRYhc2XXYgVZRjHf+ec2bNu7mbarhsn0tXUDLMLTReUrKCQ6EILQmjFMilBpQJRQrrwIihBKLO8kyA/SBBU8EpvoovACy1DsVWD9aN2XZWz55xdz545M++/i/k4XzPHzYh6YTgzc2bm95/n/T/P+wz8xyPR7M/Fu/OdJpnqIaFHAHAcHG8nOPSG44b3uABucJU7YmENXN6ZufO3BCzdc+91F22X1CspIQkZIRkkVTbj/VJzru4aSTI6I2nXwGezjjcV8OK3mjSWL+436K1G0APBw+skIXQoPWY2XN07txQwrWoBE4G3tcCmZQ/x1PRUeJ+AS4M2e3/IM1aKgXti++xJAlgb3JsMdpZ8de+Nibz55uVtrF3SRjJZgacS4u3eyWx5oaMZHBmDMerLbO1f3RABI22bSNjnd1v8crPMOweyNWE/tL6TZzLppvCq4+3A8VDA4t35Tt9wDfBWCxZ0W1gJIaA9nWBya4Jls1owVT7oak8xWjIsm9WKgLJjOH9jnKId4Q2j3sc3X3r0j2+evmsBmGSqB5lIt+9f8zDPZmqsAsD+vmmRaXXg3e5w/+fr46zaeyPKlEmTcnoAT4ASpp2YsHd3JCNBExmPTbFiMwIlOmo8EDfn73+fY+X8NOmUZ7gg7bzd4Nc/H9hSUCobTp4vxJoyKF2eAMdB/gPrb7gyXKZ3hsWcrhQ+Dynh+z9RBffPKQES/SMOvw2OR8IlgevWZkFckZnalmDHyo4HmoJj53LcyTsRxcmE11gElT2mwo2V9EBwgNGiGwmXFJbgZDgFMeW1aLsUxk1TUDAu3CySK3qhzRddina9p6pqgb+ghRZvVttvj95fwJenhlj4ya8s//QiALfqQ19biMKVtCKgycJyu+DGggF+7C+w7ch1AIw/Y8PVAurgQfaEAhyHpqvasC/AccXZgTEct/KAP0ds1uy7guOKSS1JDm580otArhwLl6kTANFqKwK8eH10+BrP7bzAa1/0U7QNZVe8+fVVhnJlAPat62HRzMkADOWcWLiksJupTcOY9Xw470Ug0H3qQo5Vey4ze3orP10tALDxpemsf74rfLPhnB0LbyxE0LSZCCKwe80MrgyNc/pijtMXc+D5jaWz29nTN7PGF0P+FETBGzyAG1UsqqYg7wloSyc58eE8XlkwJXxAV0cLR7fMpdWqXTNu5cqxcMmEU+CZMKYS1guoFrFq0VQ6OyyObJrDE9PS1I9bI3YsvNqE3mromoJX16ObiWHfZNUijn8wrwFaH4E4uCSE8mEEUqmWa3732gCXMWTvOdjOxEtyyRHZ0XI8XDKppH0tFHB5Z+aO3zo3wCVhjBjMOfcFB2Mwa4fdUgQcSWcK3718l7o03CXpWD082HYcHeLVhe2VnoCgEaj0BV4rIE6ezTaDI6PPA27Nd8GMj38/iFFfRA8XkSXxRaYZ3MAB+/CKdQGzJnfSY2YDMof+NbjMQTs7+l41M/LTLLO1fzXGbJdRr6TkP4QbSWcM7LIPrzhRz2r6cZrZ2t+pcmmmEVMBnGANDf3oVn+X4uBU/ecgh2zKKg0Ehvtfjr8Azf6fITgXmKgAAAAASUVORK5CYII=",
+    40: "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",
+    48: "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",
+    60: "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",
+    80: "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",
+}
 
 # ---------- Translations ----------
 STR = {
@@ -162,6 +177,7 @@ STR = {
             "Позначайте пункти окремо або натискайте «Обрати все» в категорії.",
             "Встановлені програми видаляються їхнім власним деінсталятором, портативні — разом із папкою.",
             "Системні папки Windows програма не чіпає.",
+            "Разом із програмою позначаються її пов'язані файли: залишки в AppData, інсталятори, ярлики.",
             "Серед однакових файлів одна копія завжди залишається.",
             "Файли йдуть у Кошик, решта видаляється безповоротно. Журнал: cleanup_log.txt.",
         ],
@@ -169,6 +185,25 @@ STR = {
         "version_label": "Версія {v}",
         "open_log": "Відкрити журнал",
         "close": "Закрити",
+        "related": "Пов'язані · {n}",
+        "r_appdata": "Залишки в AppData",
+        "r_installer": "Інсталятор",
+        "r_shortcut": "Ярлик",
+        "auto_related": "Обирати пов'язані файли разом із програмою",
+        "related_hint": "Залишки в AppData, інсталятори в «Завантаженнях» і ярлики.",
+        "kept_program": "програму не видалено, залишки не чіпали",
+        "waiting": "Чекаю, доки завершаться деінсталятори…",
+        "note_related": "Пов'язані файли програм (AppData, ярлики) видаляться після їхнього деінсталятора.",
+        "st_programs": "Встановлені програми",
+        "st_steam": "Ігри Steam",
+        "st_roblox": "Roblox",
+        "st_shortcuts": "Ярлики",
+        "st_portable": "Портативні програми",
+        "st_exe": "Файли .exe",
+        "st_personal": "Особисті файли",
+        "st_related": "Пов'язані файли",
+        "st_temp": "Тимчасові файли",
+        "scan_title": "Шукаю, що можна прибрати",
     },
     "en": {
         "title": "PC Cleaner",
@@ -253,6 +288,7 @@ STR = {
             "Tick items one by one or use “Select all” in a category.",
             "Installed programs are removed by their own uninstaller, portable ones with their folder.",
             "Windows system folders are never touched.",
+            "Choosing a program also ticks its related files: AppData leftovers, installers, shortcuts.",
             "One copy of duplicate files is always kept.",
             "Files go to the Recycle Bin, everything else is removed permanently. Log: cleanup_log.txt.",
         ],
@@ -260,6 +296,25 @@ STR = {
         "version_label": "Version {v}",
         "open_log": "Open log",
         "close": "Close",
+        "related": "Related · {n}",
+        "r_appdata": "Leftovers in AppData",
+        "r_installer": "Installer",
+        "r_shortcut": "Shortcut",
+        "auto_related": "Select related files together with the program",
+        "related_hint": "Leftovers in AppData, installers in Downloads and shortcuts.",
+        "kept_program": "the program was not removed, leftovers kept",
+        "waiting": "Waiting for the uninstallers to finish…",
+        "note_related": "Related files (AppData, shortcuts) are removed after the program's uninstaller.",
+        "st_programs": "Installed programs",
+        "st_steam": "Steam games",
+        "st_roblox": "Roblox",
+        "st_shortcuts": "Shortcuts",
+        "st_portable": "Portable programs",
+        "st_exe": ".exe files",
+        "st_personal": "Personal files",
+        "st_related": "Related files",
+        "st_temp": "Temporary files",
+        "scan_title": "Looking for what can go",
     },
 }
 
@@ -278,7 +333,7 @@ def default_language():
 
 
 def load_settings():
-    data = {"lang": None, "theme": "system", "auto_shortcuts": True, "to_bin": True, "extra_dirs": []}
+    data = {"lang": None, "theme": "system", "auto_shortcuts": True, "to_bin": True, "auto_related": True, "extra_dirs": []}
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as f:
             data.update(json.load(f))
@@ -310,6 +365,9 @@ class Item:
     note: str = ""                   # muted text after the name
     keeper: Optional[str] = None     # for a duplicate: the copy that stays
     stamp: Optional[tuple] = None    # for a duplicate: (size, mtime) of it and of the copy that stays
+    regkey: Optional[tuple] = None   # (hive, path) of the uninstall entry, to see whether it is gone
+    related: list = field(default_factory=list, repr=False, compare=False)  # AppData leftovers, installers, shortcuts
+    parent: Optional["Item"] = field(default=None, repr=False, compare=False)
 
     @property
     def key(self):
@@ -417,6 +475,19 @@ def user_of(path):
         if norm(p) == norm(os.path.join(r"C:\Users", m.group(1))):
             return name
     return m.group(1)
+
+
+def short_path(path, folder_only=False):
+    """C:\\Users\\Ann\\Downloads\\a.zip → “Ann › Downloads › a.zip”."""
+    p = path.replace("/", "\\").rsplit("\\", 1)[0] if folder_only else path.replace("/", "\\")
+    m = re.match(r"^[a-z]:\\users\\([^\\]+)\\?(.*)$", p, re.IGNORECASE)
+    if m:
+        parts = [m.group(1)] + [x for x in m.group(2).split("\\") if x]
+    else:
+        parts = [x for x in p.split("\\") if x]
+    if len(parts) > 5:
+        parts = parts[:2] + ["…"] + parts[-2:]
+    return " › ".join(parts)
 
 
 _PROTECTED = None
@@ -543,7 +614,7 @@ def user_hives():
                            capture_output=True, creationflags=NO_WINDOW)
 
 
-def _read_uninstall(root, sub, user, items, seen, homes, names):
+def _read_uninstall(root, sub, user, items, seen, homes, names, keep_key=True):
     try:
         root_key = winreg.OpenKey(root, sub)
     except OSError:
@@ -578,7 +649,8 @@ def _read_uninstall(root, sub, user, items, seen, homes, names):
                     except (TypeError, ValueError):
                         size = 0
                     items.append(Item("g_installed", str(dname), [], size,
-                                      uninstall=str(ustr), home=home, note=user))
+                                      uninstall=str(ustr), home=home, note=user,
+                                      regkey=(root, sub + "\\" + name) if keep_key else None))
             except OSError:
                 continue
 
@@ -591,8 +663,9 @@ def scan_installed_programs():
     try:
         for user, hive in user_hives():
             for sub in UNINSTALL_SUBKEYS:
+                # temporarily loaded hives are unloaded after the scan: their keys can't be checked later
                 _read_uninstall(winreg.HKEY_USERS, hive + "\\" + sub, user,
-                                items, seen, homes, names)
+                                items, seen, homes, names, keep_key=not hive.startswith("PCC_"))
     except OSError:
         pass
     return items, homes, names
@@ -1065,7 +1138,7 @@ def scan_duplicates(files):
                 keep, *copies = sorted(same, key=_keep_order)
                 for f in copies:
                     items.append(Item("g_dup", f.path, [f.path], f.size,
-                                      note=T("copy_of", p=keep.path), keeper=keep.path,
+                                      note=T("copy_of", p=short_path(keep.path)), keeper=keep.path,
                                       stamp=(f.stamp, keep.stamp)))
     return items
 
@@ -1125,6 +1198,172 @@ def duplicate_problem(it, doomed):
     return "" if now == it.stamp else "changed"
 
 
+# ---------- Related files of a program ----------
+NOISE = re.compile(
+    r"\(.*?\)|\[.*?\]|\bv?\d+(?:[.\-_]\d+)*[a-z]?\b|\b(?:x64|x86|x32|win64|win32|win|windows|64[- ]?bit|"
+    r"32[- ]?bit|amd64|arm64|setup|installer|install|portable|en[-_]us|uk[-_]ua|ru[-_]ru|stable|beta|"
+    r"release|full|offline|online|web|latest|for|user|machine)\b", re.IGNORECASE)
+# AppData folders that belong to Windows or to many programs at once
+APPDATA_SKIP = {"microsoft", "packages", "temp", "programs", "virtualstore", "crashdumps", "d3dscache",
+                "connecteddevicesplatform", "comms", "publishers", "history", "peerdistrepub", "roblox",
+                "steam", "nvidia", "nvidiacorporation", "intel", "amd", "apple", "applecomputer",
+                "google", "mozilla", "adobe", "programs", "squirreltemp", "fontcache", "iconcache",
+                "microsoftedge", "elevateddiagnostics", "pip", "npm", "npmcache", "cache"}
+INSTALLER_EXT = (".exe", ".msi", ".msix", ".zip", ".7z", ".rar")
+
+
+def name_key(text):
+    """“ZenSetup-1.2_x64” → “zen”: words that do not name the program are dropped."""
+    text = re.sub(r"(?<=[a-zа-яіїєґ])(?=[A-ZА-ЯІЇЄҐ])", " ", text or "")
+    return simple_name(NOISE.sub(" ", text.replace("_", " ")))
+
+
+def program_keys(it):
+    keys = {name_key(it.label)}
+    if it.group == "g_installed" and it.home:
+        keys.add(name_key(os.path.basename(it.home)))
+    return {k for k in keys if len(k) >= 3}
+
+
+def appdata_folders():
+    """(user, folder, [keys]) for folders in every user's AppData, one and two levels deep."""
+    for user, prof in user_profiles():
+        for base in ("Roaming", "Local", "LocalLow"):
+            root = os.path.join(prof, "AppData", base)
+            try:
+                tops = os.listdir(root)
+            except OSError:
+                continue
+            for top in tops:
+                full = os.path.join(root, top)
+                k = simple_name(top)
+                if not k or not os.path.isdir(full) or _is_reparse(full):
+                    continue
+                if k not in APPDATA_SKIP:
+                    yield user, full, [k], True
+                try:
+                    subs = os.listdir(full)[:300]
+                except OSError:
+                    continue
+                for sub in subs:
+                    sk = simple_name(sub)
+                    sfull = os.path.join(full, sub)
+                    if sk and os.path.isdir(sfull) and k not in ("microsoft", "packages", "temp", "programs"):
+                        yield user, sfull, [k + sk, sk], False
+
+
+def _key_match(found, key, exact_only=False):
+    if found == key:
+        return True
+    if exact_only or len(found) < 4 or len(key) < 4:
+        return False
+    return key.startswith(found) or found.startswith(key) or (len(found) >= 5 and key.endswith(found))
+
+
+def program_gone(it):
+    """After removal: is the program really gone? (an uninstaller can be cancelled)"""
+    if it.uninstall:
+        if it.regkey and winreg:
+            try:
+                winreg.CloseKey(winreg.OpenKey(it.regkey[0], it.regkey[1]))
+                return False
+            except OSError:
+                return True
+        exe = exe_from_command(it.uninstall)
+        if exe and not re.search(r"(msiexec|rundll32)\.exe$", exe, re.IGNORECASE):
+            return not os.path.exists(os.path.expandvars(exe))
+        if it.home:
+            return not os.path.isdir(it.home) or not any(
+                f.lower().endswith(".exe") for _, _, fs in os.walk(it.home) for f in fs)
+        return True
+    return not any(os.path.exists(p) for p in it.paths)
+
+
+def scan_related(programs, shortcuts, file_items):
+    """Attach to each program its AppData leftovers, installers in Downloads/Desktop and shortcuts.
+    A file that fits two programs is attached to none of them."""
+    progs = [p for p in programs if p.group in PROGRAM_GROUPS]
+    homes = [norm(p.home) for p in progs if p.home]
+    own = own_files()
+    claims = {}  # path -> {program index: (kind, extra)}
+
+    def claim(path, idx, kind, extra=None):
+        claims.setdefault(norm(path), {"path": path, "by": {}})["by"][idx] = (kind, extra)
+
+    keys = [program_keys(p) if p.group not in ("g_rclient", "g_rstudio") else set() for p in progs]
+
+    # AppData leftovers
+    taken = set()
+    for user, folder, fkeys, top in appdata_folders():
+        if any(is_under(folder, t) for t in taken):
+            continue
+        n = norm(folder)
+        if is_protected_dir(folder) or any(h == n or is_under(h, folder) or is_under(folder, h) for h in homes) \
+                or any(is_under(o, folder) for o in own):
+            continue
+        for idx, ks in enumerate(keys):
+            for k in ks:
+                exact = fkeys[0] == k if top else (fkeys[0] == k or (len(k) >= 5 and fkeys[1] == k))
+                if exact:
+                    claim(folder, idx, "r_appdata", user)
+                    taken.add(folder)
+                    break
+
+    # installers lying in Downloads and on the Desktop
+    for _, prof in user_profiles():
+        for folder in user_folders(prof, USER_FOLDERS[:2]):
+            try:
+                names = os.listdir(folder)
+            except OSError:
+                continue
+            for name in names:
+                full = os.path.join(folder, name)
+                stem, ext = os.path.splitext(name)
+                if ext.lower() not in INSTALLER_EXT or not os.path.isfile(full) or norm(full) in own:
+                    continue
+                fk = name_key(stem)
+                if len(fk) < 3:
+                    continue
+                for idx, ks in enumerate(keys):
+                    if any(_key_match(fk, k) for k in ks):
+                        claim(full, idx, "r_installer")
+
+    # shortcuts that start the program
+    for s in shortcuts:
+        best, depth = None, -1
+        for idx, p in enumerate(progs):
+            if s.appid:
+                hit = p.appid == s.appid
+            else:
+                t = shortcut_target(s)
+                hit = bool(t and p.home) and is_under(t, p.home)
+            if hit and len(norm(p.home or "")) > depth:
+                best, depth = idx, len(norm(p.home or ""))
+        if best is not None:
+            claim(s.path, best, "r_shortcut", s)
+
+    existing = {norm(it.paths[0]): it for it in file_items if len(it.paths) == 1}
+    for entry in claims.values():
+        if len(entry["by"]) != 1:
+            continue  # fits several programs: not sure whose it is
+        (idx, (kind, extra)), = entry["by"].items()
+        prog, path = progs[idx], entry["path"]
+        child = existing.get(norm(path))
+        if child is None:
+            if kind == "r_appdata":
+                child = Item(kind, path, [path], path_size(path), note=extra)
+            elif kind == "r_shortcut":
+                child = Item(kind, os.path.splitext(os.path.basename(path))[0], [path],
+                             path_size(path), note=shortcut_note(extra))
+            else:
+                child = Item(kind, path, [path], path_size(path))
+            child.parent = prog
+        prog.related.append(child)
+    for p in progs:
+        p.related.sort(key=lambda c: (["r_shortcut", "r_installer", "r_appdata"].index(c.group)
+                                      if c.group in RELATED_GROUPS else 1, -c.size))
+
+
 # ---------- Temporary files ----------
 def scan_temp():
     items = []
@@ -1146,17 +1385,33 @@ def scan_temp():
     return items
 
 
-def scan_all(steam_path, extra_dirs):
+SCAN_STAGES = ["st_programs", "st_steam", "st_roblox", "st_shortcuts", "st_portable", "st_exe",
+               "st_personal", "st_related", "st_temp"]
+
+
+def scan_all(steam_path, extra_dirs, progress=lambda stage: None):
+    """progress(n) is called before stage n of SCAN_STAGES, and with len(SCAN_STAGES) at the end."""
+    progress(0)
     installed, homes, names = scan_installed_programs()
+    progress(1)
     steam_items, appids, libs = scan_steam(steam_path)
+    progress(2)
     roblox = scan_roblox()
+    progress(3)
     shortcuts = scan_shortcuts()
+    progress(4)
     portable = scan_portable(shortcuts, homes, names, libs + [steam_path] + roblox_dirs())
     broken = scan_broken_shortcuts(shortcuts, appids)
+    progress(5)
     exe = scan_exe(default_exe_dirs() + list(extra_dirs), [p.home for p in portable])
+    progress(6)
     personal = scan_personal()
-    temp = scan_temp()
+    progress(7)
     programs = sorted(installed + portable, key=lambda i: i.label.lower())
+    scan_related(programs + steam_items + roblox, shortcuts, exe + personal + broken)
+    progress(8)
+    temp = scan_temp()
+    progress(len(SCAN_STAGES))
     items = programs + steam_items + roblox + broken + exe + personal + temp
     items.sort(key=lambda i: GROUP_ORDER.index(i.group))
     return items, shortcuts
@@ -1265,19 +1520,76 @@ def set_titlebar(win, dark):
         pass
 
 
-def app_icon(master, c):
-    """Small broom-and-sparkle window icon drawn in code."""
-    img = tk.PhotoImage(master=master, width=32, height=32)
-    bg, accent = c["card"], c["accent"]
-    img.put(bg, to=(0, 0, 32, 32))
-    for i in range(16):  # handle
-        img.put(c["muted"], to=(22 - i, 4 + i, 25 - i, 6 + i))
-    img.put(accent, to=(4, 18, 16, 28))  # brush
-    for x in range(4, 16, 3):
-        img.put(bg, to=(x, 25, x + 1, 28))
-    img.put(accent, to=(24, 20, 26, 28))  # sparkle
-    img.put(accent, to=(21, 23, 29, 25))
-    return img
+def logo_image(master, size):
+    """The logo as a PhotoImage, from the closest embedded size."""
+    best = min(LOGO_PNG, key=lambda n: (abs(n - size), -n))
+    return tk.PhotoImage(master=master, data=LOGO_PNG[best])
+
+
+def rounded_rect(cv, x1, y1, x2, y2, r, **kw):
+    """Rounded rectangle on a Canvas (a smoothed polygon)."""
+    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+           x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+    return cv.create_polygon(pts, smooth=True, **kw)
+
+
+# Icon of each kind of item: (Segoe Fluent glyph, fallback symbol, tint key)
+ICONS = {
+    "app": ("\ue71d", "▦", "blue"), "package": ("\ue7b8", "▣", "blue"), "game": ("\ue7fc", "◆", "violet"),
+    "link": ("\ue71b", "↗", "teal"), "download": ("\ue896", "⇩", "orange"), "copy": ("\ue8c8", "⧉", "orange"),
+    "video": ("\ue714", "▶", "orange"), "photo": ("\ueb9f", "▨", "orange"), "music": ("\ue8d6", "♪", "orange"),
+    "doc": ("\ue8a5", "▤", "orange"), "old": ("\ue823", "◷", "orange"), "folder": ("\ue8b7", "▭", "orange"),
+    "temp": ("\ue74d", "✕", "gray"), "appdata": ("\ue8b7", "▭", "slate"),
+}
+TINTS = {
+    "light": {"blue": "#005fb8", "violet": "#7a3fc4", "teal": "#00838a", "orange": "#c25a00",
+              "gray": "#5d5d5d", "slate": "#3d6b99"},
+    "dark": {"blue": "#60cdff", "violet": "#c7a2ff", "teal": "#5fd9d0", "orange": "#ffb26b",
+             "gray": "#b5b5b5", "slate": "#9ac2ea"},
+}
+EXT_KIND = {}
+for _kind, _exts in (("video", "mp4 mkv avi mov wmv webm"), ("photo", "jpg jpeg png gif bmp webp heic psd"),
+                     ("music", "mp3 wav flac ogg m4a"), ("download", "exe msi msix zip 7z rar iso")):
+    for _e in _exts.split():
+        EXT_KIND["." + _e] = _kind
+
+
+def icon_kind(it):
+    g = it.group
+    if g == "g_installed":
+        return "package" if it.portable else "app"
+    if g in GAME_GROUPS:
+        return "game"
+    if g in ("g_shortcuts", "r_shortcut"):
+        return "link"
+    if g in ("g_exe", "r_installer"):
+        return "download"
+    if g == "g_dup":
+        return "copy"
+    if g == "g_temp":
+        return "temp"
+    if g == "r_appdata":
+        return "appdata"
+    if g == "g_big" and it.note:
+        return "old"
+    if g == "g_work" and os.path.isdir(it.paths[0]):
+        return "folder"
+    return EXT_KIND.get(os.path.splitext(it.paths[0])[1].lower(), "doc") if it.paths else "doc"
+
+
+def item_text(it):
+    """(title, subtitle) of a row."""
+    g = it.group
+    if g in ("g_exe", "g_dup", "g_big", "g_work", "r_installer") and it.paths:
+        sub = short_path(it.paths[0], folder_only=True)
+        return ntpath.basename(it.paths[0]), sub + (f"  ·  {it.note}" if it.note else "")
+    if g == "r_appdata":
+        m = re.search(r"\\(appdata\\.*)$", it.paths[0], re.IGNORECASE)
+        title = (m.group(1) if m else it.paths[0]).replace("\\", " › ")
+        return title, f"{T('r_appdata')}  ·  {it.note}" if it.note else T("r_appdata")
+    if g == "r_shortcut":
+        return it.label, f"{T('r_shortcut')}  ·  {it.note}" if it.note else T("r_shortcut")
+    return it.label, it.note
 
 
 # ---------- Interface ----------
@@ -1293,6 +1605,10 @@ class App(tk.Tk):
         self.items, self.shortcuts = [], []
         self.vars, self.group_vars, self.group_boxes, self.cards = {}, {}, {}, {}
         self.expanded = set()
+        self.open_related = set()   # programs whose related files are shown
+        self.rows = {}              # item key -> rows drawn for it
+        self._stage = 0
+        self._anim = None
         self._bulk = False
         self._result = None
         self.scanning = False
@@ -1316,6 +1632,10 @@ class App(tk.Tk):
         c = self.c = dict(PALETTE[mode])
         c["fade1"] = blend(c["fg"], c["card"], 0.45)
         c["fade2"] = blend(c["fg"], c["card"], 0.75)
+        c["hover"] = blend(c["card"], c["fg"], 0.05)
+        c["sel"] = blend(c["card"], c["accent"], 0.12 if self.dark else 0.08)
+        c["box"] = blend(c["card"], c["fg"], 0.45)
+        c["tint"] = TINTS[mode]
         style = ttk.Style(self)
         if sv_ttk:
             sv_ttk.set_theme(mode)
@@ -1344,8 +1664,8 @@ class App(tk.Tk):
         style.configure("Icon.TButton", font=(self.icon_font or FONT, 13 if self.icon_font else 14),
                         padding=(8, 6))
         try:
-            self._icon = app_icon(self, c)
-            self.iconphoto(True, self._icon)
+            self._icons = [logo_image(self, n) for n in (48, 32, 16)]
+            self.iconphoto(True, *self._icons)
         except tk.TclError:
             pass
         set_titlebar(self, self.dark)
@@ -1361,6 +1681,9 @@ class App(tk.Tk):
 
         header = ttk.Frame(self, style="App.TFrame", padding=(24, 18, 24, 6))
         header.pack(fill="x")
+        scale = float(self.tk.call("tk", "scaling")) / (96 / 72)
+        self._logo = logo_image(self, round(44 * scale))
+        tk.Label(header, image=self._logo, bg=c["bg"], bd=0).pack(side="left", padx=(0, 14))
         titles = ttk.Frame(header, style="App.TFrame")
         titles.pack(side="left", fill="x", expand=True)
         ttk.Label(titles, text=T("heading"), style="Heading.TLabel").pack(anchor="w")
@@ -1429,9 +1752,14 @@ class App(tk.Tk):
         self.show_loading()
         extra = list(self.settings.get("extra_dirs", []))
 
+        self._stage = 0
+
+        def progress(n):
+            self._stage = n
+
         def work():
             try:
-                self._result = scan_all(self.steam_path, extra)
+                self._result = scan_all(self.steam_path, extra, progress)
             except Exception as e:  # keep the window alive whatever happens
                 self._result = e
 
@@ -1439,15 +1767,66 @@ class App(tk.Tk):
         self.after(150, self._poll_scan)
 
     def show_loading(self):
+        """Scan stages with ticks: done ones get a tick, the current one spins."""
+        c = self.c
         for w in self.inner.winfo_children():
             w.destroy()
-        box = tk.Frame(self.inner, bg=self.c["bg"])
-        box.pack(fill="x", pady=80)
-        bar = ttk.Progressbar(box, mode="indeterminate", length=260)
-        bar.pack()
-        bar.start(12)
+        box = tk.Frame(self.inner, bg=c["bg"])
+        box.pack(pady=(46, 20))
+        tk.Label(box, text=T("scan_title"), bg=c["bg"], fg=c["fg"],
+                 font=(FONT, 14, "bold")).pack(anchor="w", pady=(0, 14))
+        self._dots, self._stage_labels = [], []
+        for key in SCAN_STAGES:
+            row = tk.Frame(box, bg=c["bg"])
+            row.pack(anchor="w", pady=3)
+            dot = tk.Canvas(row, width=22, height=22, bg=c["bg"], highlightthickness=0)
+            dot.pack(side="left")
+            lab = tk.Label(row, text=T(key), bg=c["bg"], fg=c["muted"], font=(FONT, 11))
+            lab.pack(side="left", padx=(10, 0))
+            self._dots.append(dot)
+            self._stage_labels.append(lab)
+        self._bar = tk.Canvas(box, width=300, height=8, bg=c["bg"], highlightthickness=0)
+        self._bar.pack(anchor="w", pady=(18, 0))
+        self._bar_value, self._spin, self._drawn = 0.0, 0, None
         self.status.set(T("scanning"))
         self.config(cursor="watch")
+        if self._anim is None:
+            self._animate()
+
+    def _animate(self):
+        self._anim = None
+        if not self.scanning or not getattr(self, "_bar", None) or not self._bar.winfo_exists():
+            return
+        c, stage, total = self.c, self._stage, len(SCAN_STAGES)
+        self._spin = (self._spin + 14) % 360
+        for i, (dot, lab) in enumerate(zip(self._dots, self._stage_labels)):
+            state = "done" if i < stage else "now" if i == stage else "wait"
+            if state != "now" and self._drawn is not None and self._drawn[i] == state:
+                continue
+            dot.delete("all")
+            if state == "done":
+                dot.create_oval(2, 2, 20, 20, fill=c["accent"], outline="")
+                dot.create_line(6.5, 11, 9.5, 14.5, 15.5, 7.5, fill=c["card"], width=2.2,
+                                capstyle="round", joinstyle="round")
+                lab.configure(fg=c["fg"], font=(FONT, 11))
+            elif state == "now":
+                dot.create_oval(3, 3, 19, 19, outline=blend(c["bg"], c["accent"], 0.25), width=2.5)
+                dot.create_arc(3, 3, 19, 19, start=-self._spin, extent=100, style="arc",
+                               outline=c["accent"], width=2.5)
+                lab.configure(fg=c["fg"], font=(FONT, 11, "bold"))
+            else:
+                dot.create_oval(4, 4, 18, 18, outline=c["border"], width=2)
+                lab.configure(fg=c["muted"], font=(FONT, 11))
+        self._drawn = ["done" if i < stage else "now" if i == stage else "wait" for i in range(total)]
+        # the bar runs a little ahead into the current stage, then waits for it
+        target = min(stage + 0.6, total) / total
+        self._bar_value += (target - self._bar_value) * 0.08
+        w = 300
+        self._bar.delete("all")
+        rounded_rect(self._bar, 0, 0, w, 8, 4, fill=c["border"], outline="")
+        fill = max(8, w * self._bar_value)
+        rounded_rect(self._bar, 0, 0, fill, 8, 4, fill=c["accent"], outline="")
+        self._anim = self.after(40, self._animate)
 
     def _poll_scan(self):
         if self._result is None:
@@ -1465,30 +1844,44 @@ class App(tk.Tk):
         old = self.vars
         self.items, self.shortcuts = items, shortcuts
         self.vars = {}
-        for it in items:
+        for it in self.all_items():
+            if it.key in self.vars:
+                continue
             var = old.get(it.key)
             if var is None:
                 var = tk.BooleanVar(self, value=False)
-                var.trace_add("write", lambda *_, g=it.group: self.on_item_toggle(g))
+            for t in var.trace_info():
+                var.trace_remove(*t)
+            var.trace_add("write", lambda *_, k=it.key: self.on_item_toggle(k))
             self.vars[it.key] = var
         self.render()
         if not isinstance(res, Exception):
-            self.status.set(T("found", n=len(items), size=fmt_size(total_size(items))))
+            self.status.set(T("found", n=len(items), size=fmt_size(total_size(self.all_items()))))
 
     # ----- list -----
+    def all_items(self):
+        """Every item, related files included, each once."""
+        seen, out = set(), []
+        for it in self.items:
+            for x in [it] + it.related:
+                if id(x) not in seen:
+                    seen.add(id(x))
+                    out.append(x)
+        return out
+
     def group_items(self, g):
         return [it for it in self.items if it.group == g]
 
     def render(self):
         for w in self.inner.winfo_children():
             w.destroy()
-        self.cards, self.group_boxes = {}, {}
+        self.cards, self.group_boxes, self.rows = {}, {}, {}
         groups = [g for g in GROUP_ORDER if any(it.group == g for it in self.items)]
         if not groups:
             ttk.Label(self.inner, text=T("nothing"), style="Muted.TLabel").pack(anchor="w", pady=20)
         for g in groups:
             card = tk.Frame(self.inner, bg=self.c["card"], highlightthickness=1,
-                            highlightbackground=self.c["border"], padx=18, pady=14)
+                            highlightbackground=self.c["border"], padx=12, pady=12)
             card.pack(fill="x", pady=(0, 12), padx=(0, 6))
             self.cards[g] = card
             self.fill_card(g)
@@ -1498,13 +1891,15 @@ class App(tk.Tk):
         c, card = self.c, self.cards[g]
         for w in card.winfo_children():
             w.destroy()
+        for k in list(self.rows):
+            self.rows[k] = [r for r in self.rows[k] if r["frame"].winfo_exists()]
         items = self.group_items(g)
         expanded = g in self.expanded or len(items) <= VISIBLE_ROWS
 
         head = tk.Frame(card, bg=c["card"])
-        head.pack(fill="x", pady=(0, 8))
+        head.pack(fill="x", pady=(0, 6), padx=(6, 6))
         ttk.Label(head, text=T(g), style="CardTitle.TLabel").pack(side="left")
-        ttk.Label(head, text=f"{len(items)} · {fmt_size(sum(i.size for i in items))}",
+        ttk.Label(head, text=f"{len(items)} · {fmt_size(total_size(items))}",
                   style="CardMuted.TLabel").pack(side="left", padx=(10, 0), pady=(3, 0))
         gvar = self.group_vars.get(g) or tk.BooleanVar(self, value=False)
         self.group_vars[g] = gvar
@@ -1514,15 +1909,17 @@ class App(tk.Tk):
         self.group_boxes[g] = box
         self.sync_group(g)
 
-        wrap = max(260, self.canvas.winfo_width() - 260)
         shown = items if expanded else items[:VISIBLE_ROWS]
         for idx, it in enumerate(shown):
-            fade = ""
+            fade = 0
             if not expanded and idx == VISIBLE_ROWS - 2:
-                fade = "Fade1.TLabel"
+                fade = 1
             elif not expanded and idx == VISIBLE_ROWS - 1:
-                fade = "Fade2.TLabel"
-            self._row(card, it, wrap, fade)
+                fade = 2
+            self._row(card, it, fade)
+            if it.related and it.key in self.open_related and not fade:
+                for child in it.related:
+                    self._row(card, child, 0, child=True)
 
         if len(items) > VISIBLE_ROWS:
             text = T("collapse") if g in self.expanded else T("show_all", n=len(items) - VISIBLE_ROWS)
@@ -1531,16 +1928,103 @@ class App(tk.Tk):
             link.pack(pady=(8, 0))
             link.bind("<Button-1>", lambda e: self.toggle_expand(g))
 
-    def _row(self, card, it, wrap, fade):
+    def _row(self, card, it, fade=0, child=False):
+        """A row: check box, coloured icon, name with a muted line under it, size."""
+        c = self.c
         var = self.vars[it.key]
-        row = tk.Frame(card, bg=self.c["card"])
-        row.pack(fill="x", pady=1)
-        ttk.Checkbutton(row, variable=var, style="Card.TCheckbutton").pack(side="left", anchor="n")
-        ttk.Label(row, text=fmt_size(it.size), style=fade or "CardMuted.TLabel").pack(side="right", anchor="n", pady=(2, 0))
-        text = it.label + (f"   ·  {it.note}" if it.note else "")
-        name = ttk.Label(row, text=text, style=fade or "Card.TLabel", wraplength=wrap, cursor="hand2")
-        name.pack(side="left", fill="x", padx=(2, 8))
-        name.bind("<Button-1>", lambda e: var.set(not var.get()))
+        size_icon = 26 if child else 34
+        row = tk.Frame(card, bg=c["card"], cursor="hand2")
+        row.pack(fill="x", padx=(34 if child else 0, 0))
+        inner = tk.Frame(row, bg=c["card"])
+        inner.pack(fill="x", padx=6, pady=3 if child else 4)
+
+        cb = tk.Canvas(inner, width=20, height=20, highlightthickness=0, bg=c["card"])
+        cb.pack(side="left", padx=(0, 10))
+        ic = tk.Canvas(inner, width=size_icon, height=size_icon, highlightthickness=0, bg=c["card"])
+        ic.pack(side="left", padx=(0, 10))
+        glyph, fallback, tint_key = ICONS[icon_kind(it)]
+        tint = c["tint"][tint_key]
+        if fade:
+            tint = blend(tint, c["card"], 0.45 if fade == 1 else 0.75)
+        r = 8 if not child else 6
+        rounded_rect(ic, 0, 0, size_icon, size_icon, r, fill=blend(c["card"], tint, 0.16), outline="")
+        ic.create_text(size_icon / 2, size_icon / 2 + (0 if self.icon_font else 1),
+                       text=glyph if self.icon_font else fallback, fill=tint,
+                       font=(self.icon_font or FONT, 11 if child else 13))
+
+        fg = c["fg"] if not fade else c["fade1" if fade == 1 else "fade2"]
+        muted = c["muted"] if not fade else blend(c["muted"], c["card"], 0.45 if fade == 1 else 0.75)
+        size = tk.Label(inner, text=fmt_size(it.size), bg=c["card"], fg=muted, font=(FONT, 9))
+        size.pack(side="right", padx=(8, 4))
+        extra = []
+        if it.related and not child and not fade:
+            sel = sum(1 for x in it.related if self.vars[x.key].get())
+            opened = it.key in self.open_related
+            more = tk.Label(inner, text=("▾ " if opened else "▸ ") + T("related", n=len(it.related)),
+                            bg=blend(c["card"], c["accent"], 0.10), fg=c["accent"],
+                            font=(FONT, 9, "bold" if sel else "normal"), padx=8, pady=1, cursor="hand2")
+            more.pack(side="right", padx=(8, 4))
+            more.bind("<Button-1>", lambda e: (self.toggle_related(it), "break")[1])
+            extra.append(more)
+        title, sub = item_text(it)
+        texts = tk.Frame(inner, bg=c["card"])
+        texts.pack(side="left", fill="x", expand=True)
+        wrap = max(240, self.canvas.winfo_width() - (380 if child else 360))
+        t1 = tk.Label(texts, text=title, bg=c["card"], fg=fg, anchor="w", justify="left",
+                      font=(FONT, 10 if child else 10, "normal"), wraplength=wrap)
+        t1.pack(fill="x")
+        labels = [t1]
+        if sub:
+            t2 = tk.Label(texts, text=sub, bg=c["card"], fg=muted, anchor="w", justify="left",
+                          font=(FONT, 8 if child else 9), wraplength=wrap)
+            t2.pack(fill="x")
+            labels.append(t2)
+
+        info = {"frame": row, "bgs": [row, inner, cb, ic, texts, size] + labels, "cb": cb,
+                "hover": False, "fade": fade}
+        self.rows.setdefault(it.key, []).append(info)
+        self._paint_row(info, var.get())
+
+        def enter(_e):
+            info["hover"] = True
+            self._paint_row(info, var.get())
+
+        def leave(e):
+            x, y = row.winfo_pointerxy()
+            if row.winfo_containing(x, y) not in info["bgs"] + extra:
+                info["hover"] = False
+                self._paint_row(info, var.get())
+
+        for w in info["bgs"]:
+            w.bind("<Button-1>", lambda e: var.set(not var.get()))
+            w.bind("<Enter>", enter)
+            w.bind("<Leave>", leave)
+
+    def _paint_row(self, info, on):
+        c = self.c
+        if not info["frame"].winfo_exists():
+            return
+        bg = c["sel"] if on else c["hover"] if info["hover"] else c["card"]
+        for w in info["bgs"]:
+            if w.winfo_exists():
+                w.configure(bg=bg)
+        cb = info["cb"]
+        cb.delete("all")
+        accent = c["accent"] if not info["fade"] else blend(c["accent"], c["card"], 0.5)
+        if on:
+            rounded_rect(cb, 1, 1, 19, 19, 5, fill=accent, outline="")
+            cb.create_line(5.5, 10.5, 8.5, 13.5, 14.5, 6.5, fill=c["card"], width=2,
+                           capstyle="round", joinstyle="round")
+        else:
+            box = c["box"] if not info["fade"] else blend(c["box"], c["card"], 0.5)
+            rounded_rect(cb, 1, 1, 19, 19, 5, fill=bg, outline=box, width=1.4)
+
+    def toggle_related(self, it):
+        if it.key in self.open_related:
+            self.open_related.discard(it.key)
+        else:
+            self.open_related.add(it.key)
+        self.fill_card(it.group)
 
     def toggle_expand(self, g):
         if g in self.expanded:
@@ -1555,10 +2039,31 @@ class App(tk.Tk):
             self.canvas.yview_moveto(max(0, card.winfo_y() - 10) / total)
 
     # ----- selection -----
-    def on_item_toggle(self, g):
+    def on_item_toggle(self, key):
+        on = self.vars[key].get()
+        for info in self.rows.get(key, []):
+            self._paint_row(info, on)
         if self._bulk:
             return
-        self.sync_group(g)
+        it = next((x for x in self.all_items() if x.key == key), None)
+        if it is None:
+            return
+        groups = {it.group}
+        if it.related and self.settings.get("auto_related", True):
+            self._bulk = True
+            for child in it.related:
+                self.vars[child.key].set(on)
+                groups.add(child.group)
+            self._bulk = False
+            # show what was ticked together with the program
+            if on:
+                self.open_related.add(it.key)
+            else:
+                self.open_related.discard(it.key)
+            if it.group in self.cards:
+                self.after_idle(lambda: self.fill_card(it.group) if it.group in self.cards else None)
+        for g in groups:
+            self.sync_group(g)
         self.update_summary()
 
     def sync_group(self, g):
@@ -1573,11 +2078,18 @@ class App(tk.Tk):
 
     def toggle_group(self, g):
         value = self.group_vars[g].get()
+        auto = self.settings.get("auto_related", True)
+        touched = {g}
         self._bulk = True
         for it in self.group_items(g):
             self.vars[it.key].set(value)
+            if auto:
+                for child in it.related:
+                    self.vars[child.key].set(value)
+                    touched.add(child.group)
         self._bulk = False
-        self.sync_group(g)
+        for t in touched:
+            self.sync_group(t)
         self.update_summary()
 
     def clear_selection(self):
@@ -1585,12 +2097,15 @@ class App(tk.Tk):
         for var in self.vars.values():
             var.set(False)
         self._bulk = False
+        self.open_related.clear()
         for g in list(self.group_vars):
             self.sync_group(g)
+        if self.cards:
+            self.render()
         self.update_summary()
 
     def chosen(self):
-        return [it for it in self.items if self.vars[it.key].get()]
+        return [it for it in self.all_items() if self.vars[it.key].get()]
 
     def update_summary(self):
         chosen = self.chosen()
@@ -1659,6 +2174,16 @@ class App(tk.Tk):
 
         ttk.Checkbutton(frm, text=T("auto_shortcuts"), variable=auto_var, style="App.TCheckbutton",
                         command=on_auto).pack(anchor="w")
+        rel_var = tk.BooleanVar(w, value=self.settings.get("auto_related", True))
+
+        def on_rel():
+            self.settings["auto_related"] = rel_var.get()
+            save_settings(self.settings)
+
+        ttk.Checkbutton(frm, text=T("auto_related"), variable=rel_var, style="App.TCheckbutton",
+                        command=on_rel).pack(anchor="w", pady=(4, 0))
+        ttk.Label(frm, text=T("related_hint"), style="Muted.TLabel", wraplength=460).pack(
+            anchor="w", padx=(28, 0))
         bin_var = tk.BooleanVar(w, value=self.settings.get("to_bin", True))
 
         def on_bin():
@@ -1783,8 +2308,12 @@ class App(tk.Tk):
             note += "\n\n" + T("note_bin")
             if any(it.group not in FILE_GROUPS for it in chosen):
                 note += "\n\n" + T("note_forever")
-        if auto and any(it.group not in FILE_GROUPS - {"g_exe"} | {"g_temp"} for it in chosen):
+        if auto and any(it.group not in (FILE_GROUPS - {"g_exe"}) | RELATED_GROUPS | {"g_temp"}
+                        for it in chosen):
             note += "\n\n" + T("note_shortcuts")
+        if any(it.group in ("r_appdata", "r_shortcut") and it.parent in chosen and it.parent.uninstall
+               for it in chosen):
+            note += "\n\n" + T("note_related")
         if not messagebox.askyesno(T("confirm_title"), T("confirm_bin" if to_bin else "confirm", names=names, note=note),
                                    icon="warning", parent=self):
             return
@@ -1799,7 +2328,10 @@ class App(tk.Tk):
         failed, roots, appids = [], [], set()
         remove_files = recycle_paths if to_bin else delete_paths
         doomed = [p for it in chosen for p in it.paths]
+        later = [it for it in chosen if it.group in ("r_appdata", "r_shortcut")]
         for it in chosen:
+            if it in later:
+                continue
             if it.uninstall:
                 run_uninstall(it.uninstall)
                 if it.home:
@@ -1832,8 +2364,23 @@ class App(tk.Tk):
                     appids.add(it.appid)
 
         removed_links = []
+        waiting = [it.parent for it in later if it.parent in chosen and it.parent.uninstall]
+        if auto or waiting:
+            self._wait_for_uninstallers([it.home for it in chosen if it.uninstall and it.home],
+                                        programs=waiting)
+        for it in later:  # AppData leftovers and shortcuts: only once their program is gone
+            if it.parent in chosen and not program_gone(it.parent):
+                failed.append(f"{it.paths[0]} ({T('kept_program')})")
+                continue
+            for p in it.paths:
+                if it.group == "r_appdata" and ("\\appdata\\" not in norm(p) + "\\"
+                                                or is_protected_dir(p)):
+                    failed.append(f"{p} ({T('blocked')})")
+                    continue
+                failed += delete_paths([p])
+                if it.group == "r_shortcut":
+                    remove_empty_start_dirs(p)
         if auto:
-            self._wait_for_uninstallers([it.home for it in chosen if it.uninstall and it.home])
             removed_links = delete_shortcuts_for(self.shortcuts, roots, appids)
 
         log("Selected: " + "; ".join(it.label for it in chosen))
@@ -1852,14 +2399,21 @@ class App(tk.Tk):
         self.clear_selection()
         self.refresh()
 
-    def _wait_for_uninstallers(self, homes, timeout=25):
+    def _wait_for_uninstallers(self, homes, programs=(), timeout=25):
         """Many uninstallers return at once and keep working in the background.
-        Wait a little until the programs' files are gone, so their shortcuts can go too."""
+        Wait a little until the programs' files are gone, so their shortcuts can go too.
+        Programs with related files chosen get longer: their uninstaller may wait for clicks."""
         watched = [shortcut_target(s) for s in self.shortcuts
                    if s.target and any(is_under(shortcut_target(s), h) for h in homes)]
+        programs = list({id(p): p for p in programs}.values())
+        if programs:
+            timeout = 120
+            self.status.set(T("waiting"))
         deadline = time.time() + timeout
-        while watched and time.time() < deadline:
-            if not any(os.path.exists(t) for t in watched):
+        while (watched or programs) and time.time() < deadline:
+            watched = [t for t in watched if os.path.exists(t)]
+            programs = [p for p in programs if not program_gone(p)]
+            if not watched and not programs:
                 break
             self.update()
             time.sleep(0.3)

@@ -22,7 +22,7 @@ jobs:
       - name: Build PC-Cleaner.exe
         run: |
           pip install pyinstaller sv-ttk
-          pyinstaller --onefile --noconsole --uac-admin --collect-data sv_ttk --name PC-Cleaner pc_cleaner.py
+          pyinstaller --onefile --noconsole --uac-admin --collect-data sv_ttk --icon assets/logo.ico --name PC-Cleaner pc_cleaner.py
 
       - name: Test work with files
         run: python tests/test_files.py
